@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Azure/azure-dev/main/schemas/v1.0/azure.yaml.json
+
+# One root azd project for the Lab and every Pattern (docs/adr/0001).
+name: foundry-toolbox-patterns
+requiredVersions:
+  azd: '>=1.40.0'
+  extensions:
+    azure.ai.projects: '>=1.1.2'
+    azure.ai.connections: '>=1.0.2'
+    azure.ai.toolboxes: '>=1.1.1'
+infra:
+  provider: bicep
+  path: infra
+services:
+  # Bicep creates proj-a and proj-b. azd allows only one azure.ai.project service, and
+  # toolbox services deploy into FOUNDRY_PROJECT_ENDPOINT (proj-a), so proj-b has no entry.
+  proj-a:
+    host: azure.ai.project
+    endpoint: ${AZURE_AI_PROJECT_A_ENDPOINT}

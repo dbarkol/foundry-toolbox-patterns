@@ -9,7 +9,7 @@ One of the eight enterprise architectures under test, identified P01 through P08
 _Avoid_: Scenario, use case
 
 **Variant**:
-A separately testable case within a Pattern, such as P08a through P08h.
+A separately testable case within a Pattern, such as P08a through P08g or P02a through P02c.
 _Avoid_: Sub-pattern, flavor
 
 **Sample**:
@@ -17,8 +17,12 @@ The runnable content that exercises one Pattern or Variant end to end; it lives 
 _Avoid_: Demo, example
 
 **Lab**:
-The shared deployed environment (Foundry account, projects A and B, observability, and optionally the AI Gateway) that every Sample deploys into and tests against.
+The shared deployed environment (Foundry account, projects A and B, observability, the MCP fixture, and the AI Gateway) that every Sample deploys into and tests against. Anything only one Pattern uses belongs to that Pattern, not the Lab.
 _Avoid_: Sandbox, test environment
+
+**MCP fixture**:
+The Lab's own MCP server with known, deterministic tools, used as the downstream tool source so an Outcome reflects the Pattern under test rather than a third-party server.
+_Avoid_: Mock server, echo server, test MCP
 
 ## Topologies
 
@@ -43,3 +47,23 @@ _Avoid_: Status, verdict
 **First failing layer**:
 The earliest layer in the call path (provisioning through telemetry) where a run breaks.
 _Avoid_: Root cause, error point
+
+**Evidence**:
+The sanitized record of what a run actually sent and received, which backs an Outcome.
+_Avoid_: Logs, proof
+
+**Drift**:
+An observed Outcome that differs from the Outcome a test expected.
+_Avoid_: Regression, flake
+
+**Hop**:
+One caller-to-callee leg of the call path, such as client to AI Gateway or Toolbox to Toolbox.
+_Avoid_: Link, segment
+
+**Denial shape**:
+How a refusal arrives: an HTTP 401, an HTTP 403, or an MCP result with `isError` set.
+_Avoid_: Error format
+
+**Positive control**:
+The authorized twin of a denial test, which must succeed in the same run for the denial to count.
+_Avoid_: Happy path, baseline
