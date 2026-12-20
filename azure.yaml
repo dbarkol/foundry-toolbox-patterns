@@ -11,61 +11,9 @@ requiredVersions:
 infra:
   provider: bicep
   path: infra
-workflows:
-  # P05 requires operator-owned app registrations and consent. Keep Lab bootstrap independent.
-  up:
-    - azd: provision
-    - azd: deploy proj-a
 services:
   # Bicep creates proj-a and proj-b. azd allows only one azure.ai.project service, and
   # toolbox services deploy into FOUNDRY_PROJECT_ENDPOINT (proj-a), so proj-b has no entry.
   proj-a:
     host: azure.ai.project
     endpoint: ${AZURE_AI_PROJECT_A_ENDPOINT}
-  p05-entra-oauth:
-    host: azure.ai.connection
-    uses: [proj-a]
-    category: RemoteTool
-    target: ${P05_FIXTURE_MCP_URL}
-    authType: OAuth2
-    authorizationUrl: https://login.microsoftonline.com/${P05_TENANT_ID}/oauth2/v2.0/authorize
-    tokenUrl: https://login.microsoftonline.com/${P05_TENANT_ID}/oauth2/v2.0/token
-    refreshUrl: https://login.microsoftonline.com/${P05_TENANT_ID}/oauth2/v2.0/token
-    scopes:
-      - ${P05_FIXTURE_SCOPE}
-      - offline_access
-    credentials:
-      clientId: ${P05_FIXTURE_OAUTH_CLIENT_ID}
-      clientSecret: ${P05_FIXTURE_OAUTH_CLIENT_SECRET}
-  p05-entra:
-    host: azure.ai.toolbox
-    uses: [proj-a, p05-entra-oauth]
-    description: P05 read-only Entra user delegation
-    tools:
-      - type: mcp
-        server_label: fixture
-        server_url: ${P05_FIXTURE_MCP_URL}
-        require_approval: never
-        connection: p05-entra-oauth
-  p05-github-oauth:
-    host: azure.ai.connection
-    uses: [proj-a]
-    category: RemoteTool
-    target: https://api.githubcopilot.com/mcp
-    authType: OAuth2
-    connectorName: foundrygithubmcp
-    metadata:
-      type: gateway_connector
-      toolEntityId: azureml://location/eastus/apiCenter/registry-prod-bl/type/tools/objectId/github-mcp-server/version/1
-      connectionproperties: '{"connectorName":"foundrygithubmcp"}'
-  p05-github:
-    host: azure.ai.toolbox
-    uses: [proj-a, p05-github-oauth]
-    description: P05 read-only GitHub user delegation
-    tools:
-      - type: mcp
-        server_label: github
-        server_url: https://api.githubcopilot.com/mcp
-        allowed_tools: [get_me, get_file_contents]
-        require_approval: never
-        connection: p05-github-oauth

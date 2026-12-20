@@ -1,0 +1,79 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Azure/azure-dev/main/schemas/v1.0/azure.yaml.json
+
+# P05 is a separate azd project: it owns tenant-level Entra registrations and a per-user
+# consent flow the shared Lab must not depend on. It deploys into the Lab's resource group
+# and proj-a (docs/adr/0001, amendment "P05 as a separate azd project").
+name: foundry-toolbox-patterns-p05
+requiredVersions:
+  azd: '>=1.40.0'
+  extensions:
+    azure.ai.projects: '>=1.1.2'
+    azure.ai.connections: '>=1.0.2'
+    azure.ai.toolboxes: '>=1.1.1'
+infra:
+  provider: bicep
+  path: infra
+hooks:
+  postprovision:
+    shell: sh
+    run: ./hooks/ensure-oauth-secret.sh
+  postdeploy:
+    shell: sh
+    run: ./hooks/record-redirect-uri.sh
+services:
+  proj-a:
+    host: azure.ai.project
+    endpoint: ${FOUNDRY_PROJECT_ENDPOINT}
+  p05-fixture:
+    host: containerapp
+    project: fixture
+    language: docker
+    docker:
+      remoteBuild: true
+  p05-entra-oauth:
+    host: azure.ai.connection
+    uses: [proj-a]
+    category: RemoteTool
+    target: ${P05_FIXTURE_MCP_URL}
+    authType: OAuth2
+    authorizationUrl: https://login.microsoftonline.com/${P05_TENANT_ID}/oauth2/v2.0/authorize
+    tokenUrl: https://login.microsoftonline.com/${P05_TENANT_ID}/oauth2/v2.0/token
+    refreshUrl: https://login.microsoftonline.com/${P05_TENANT_ID}/oauth2/v2.0/token
+    scopes:
+      - ${P05_FIXTURE_SCOPE}
+      - offline_access
+    credentials:
+      clientId: ${P05_FIXTURE_OAUTH_CLIENT_ID}
+      clientSecret: ${P05_FIXTURE_OAUTH_CLIENT_SECRET}
+  p05-entra:
+    host: azure.ai.toolbox
+    uses: [proj-a, p05-entra-oauth]
+    description: P05 read-only Entra user delegation
+    tools:
+      - type: mcp
+        server_label: fixture
+        server_url: ${P05_FIXTURE_MCP_URL}
+        require_approval: never
+        connection: p05-entra-oauth
+  p05-github-oauth:
+    host: azure.ai.connection
+    uses: [proj-a]
+    category: RemoteTool
+    target: https://api.githubcopilot.com/mcp
+    authType: OAuth2
+    connectorName: foundrygithubmcp
+    metadata:
+      type: gateway_connector
+      toolEntityId: azureml://location/eastus/apiCenter/registry-prod-bl/type/tools/objectId/github-mcp-server/version/1
+      connectionproperties: '{"connectorName":"foundrygithubmcp"}'
+  p05-github:
+    host: azure.ai.toolbox
+    uses: [proj-a, p05-github-oauth]
+    description: P05 read-only GitHub user delegation
+    tools:
+      - type: mcp
+        server_label: github
+        server_url: https://api.githubcopilot.com/mcp
+        allowed_tools: [get_me, get_file_contents]
+        require_approval: never
+        connection: p05-github-oauth

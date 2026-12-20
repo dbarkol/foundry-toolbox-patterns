@@ -15,53 +15,38 @@ uv run --no-project --python 3.13 --with-requirements requirements.txt \
 
 Tests send MCP requests through the fixture's HTTP application with signed synthetic tokens and a loopback signing-key endpoint. They do not contact Entra, Foundry, or GitHub.
 
-## Entra Variant setup
+## Deploy
 
-Use a fresh, disposable checkout and **dedicated** Lab azd environment. Do not add these services to a shared deployment or borrow production identities. Commands below use Bash and run from the repository root. Azure access is needed to provision the Lab, build an ACR image, assign roles, and deploy into the group. An authorized Entra operator must register applications and assign two approved test users.
+P05 is a [separate azd project](../../docs/adr/0001-one-root-azd-project-with-toolbox-services.md) in this folder. It deploys into an existing Lab's resource group and `proj-a`, so the root `azd up` and `azd deploy` never depend on its identity prerequisites. Use a dedicated, disposable Lab; never point it at shared or production resources.
 
-1. Create a single-tenant Entra **resource app** for the fixture. Configure `api.requestedAccessTokenVersion` as `2`. Expose a delegated scope named `Fixture.Access`; record its fully qualified scope (`<Application ID URI>/Fixture.Access`). Define the user app roles `Fixture.Reader` and `Fixture.Visitor`; set assignment required on the resource's enterprise application. Assign A Reader and B Visitor. Both users need the delegated scope; `Fixture.Visitor` gives B a valid token but does not grant access to the synthetic resource.
-2. Create a separate single-tenant **confidential client** for Toolbox OAuth. Add the resource app's `Fixture.Access` delegated API permission and arrange consent according to tenant policy. Use a short-lived secret. Register the Web redirect URI **after** creating the Foundry connection. The resource app and this OAuth client are separate from any public coding-client app used for the front Hop.
-3. Create and provision a fresh Lab with `azd env new` and `azd provision` from the root. Give both A and B **Foundry User** access to `proj-a` (the provisioning user may already have it). Confirm the active Azure CLI subscription and the Lab are in the same tenant as the two app registrations.
-4. From the provisioned Lab, set `LAB_RG` to `AZURE_RESOURCE_GROUP` and `HOST_LOCATION` to the selected Container Apps region (normally the Lab region). Set `API_APP_ID` and `OAUTH_APP_ID` to the two app registrations' **application (client) IDs**, not object IDs. Provision and deploy the fixture:
+**Prerequisites:** a provisioned Lab, Azure access to its resource group, and permission in the Lab's tenant to create app registrations (Bicep's [Microsoft Graph extension](https://learn.microsoft.com/graph/templates/bicep/overview-bicep-templates-for-graph)). The deploying user becomes test user A.
 
-   ```bash
-   set -euo pipefail
-   SAMPLE=patterns/p05-delegation
-   read -r registry apps_environment <<< "$(az deployment group create \
-     --resource-group "$LAB_RG" --name p05-hosting \
-     --template-file "$SAMPLE/infra/hosting.bicep" --parameters location="$HOST_LOCATION" \
-     --query '[properties.outputs.registryName.value, properties.outputs.appsEnvironmentName.value]' \
-     --output tsv | tr '\n' ' ')"
-   fixture_repo=p05-fixture
-   az acr build --registry "$registry" --image "$fixture_repo:sample" "$SAMPLE/fixture"
-   digest=$(az acr repository show --name "$registry" --image "$fixture_repo:sample" \
-     --query digest --output tsv)
-   fixture_url=$(az deployment group create --resource-group "$LAB_RG" --name p05-fixture \
-     --template-file "$SAMPLE/infra/fixture.bicep" \
-     --parameters registryName="$registry" appsEnvironmentName="$apps_environment" \
-                  location="$HOST_LOCATION" imageReference="$fixture_repo@$digest" \
-                  fixtureApiClientId="$API_APP_ID" fixtureOAuthClientId="$OAUTH_APP_ID" \
-     --query properties.outputs.fixtureMcpUrl.value --output tsv)
-   azd env set P05_FIXTURE_MCP_URL "$fixture_url"
-   ```
+From `patterns/p05-delegation`:
 
-   The deployed ingress is HTTPS. The application verifies Entra signature, issuer, audience, expiry, client app and scope; Container Apps managed identity is used only for image pulls. Verify that an unauthenticated POST to the fixture's `/mcp` returns 401, not an ingress or startup error.
-5. The root [`azure.yaml`](../../azure.yaml) declares P05 as opt-in services: `azd up` boots the Lab but does not deploy P05. Set `PROJECT_ID` to the Lab's `AZURE_AI_PROJECT_A_ID` and run `azd env set AZURE_AI_PROJECT_ID "$PROJECT_ID"` so the connection extension can find the project's ARM resource. Set `P05_TENANT_ID`, `P05_FIXTURE_OAUTH_CLIENT_ID`, and `P05_FIXTURE_SCOPE` in the selected azd environment. Put `P05_FIXTURE_OAUTH_CLIENT_SECRET` in its gitignored, locally protected `.azure/<environment>/.env` using a secure local editor; do not pass the value as a CLI argument or print environment values. Deploy only the selected connection with `azd deploy p05-entra-oauth`.
-6. Read the generated redirect URI:
+```sh
+azd env new p05
+./hooks/link-lab.sh            # copies the Lab's subscription, region, resource group and proj-a from the root env
+azd env set P05_HOST_LOCATION eastus2   # optional: Container Apps region when the Lab region has no capacity
+azd provision                  # Entra apps, registry, Container Apps environment, placeholder container
+azd deploy                     # builds the fixture in ACR, then the connections and Toolboxes
+azd ai toolbox show p05-entra  # version-specific Toolbox URL for the client
+```
 
-   ```bash
-   az resource show --ids "$PROJECT_ID/connections/p05-entra-oauth" \
-     --api-version 2025-10-01-preview --query properties.redirectUrl --output tsv
-   ```
+What this creates:
 
-   Add exactly the returned URI as a Web redirect URI on the confidential client in Entra. If the URI isn't returned, inspect the connection in the Foundry portal before proceeding. Keep the secret and consent URLs out of all results. Then run `azd deploy p05-entra` and `azd ai toolbox show p05-entra` to get the version-specific URL.
+- **Fixture API app:** a single-tenant app with the delegated scope `Fixture.Access` and the user roles `Fixture.Reader` (release notes), `Fixture.Auditor` (audit report) and `Fixture.Visitor` (sign-in only). Assignment is required. User A gets `Fixture.Reader` only, so A is allowed the release notes and denied the audit report. To add an approved user B, set `P05_VISITOR_PRINCIPAL_ID` to B's object ID and re-provision; B gets `Fixture.Visitor`.
+- **Toolbox OAuth client:** a confidential client pre-authorized for `Fixture.Access`. The `postprovision` hook gives it a 29-day secret (the Lab tenant caps secret lifetime at 30 days) and stores it only in the gitignored `.azure/p05/.env`. It rotates when fewer than 7 days remain; redeploy `p05-entra-oauth` afterwards.
+- **Redirect URI:** Foundry generates the connection's redirect URI only after the connection exists. The `postdeploy` hook registers it on the OAuth client and records it in `P05_OAUTH_REDIRECT_URI`, so later provisions keep it.
+- **Fixture:** a Container App built by azd from `fixture/`. It validates the Entra signature, issuer, audience, expiry, OAuth client and scope itself; its managed identity only pulls the image. An unauthenticated `POST` to its `/mcp` must return `401`.
+
+Both test users also need **Foundry User** on `proj-a`. The Lab grants it to the deploying user.
 
 ## GitHub Variant setup
 
-The `p05-github-oauth` and `p05-github` services use the [documented managed GitHub OAuth connector and catalog metadata](https://learn.microsoft.com/azure/foundry/agents/how-to/tools/model-context-protocol#toolbox-mcp-authentication-and-configuration), not a PAT or custom GitHub app. Use the dedicated Lab and set `AZURE_AI_PROJECT_ID` as shown above. Run `azd deploy p05-github-oauth` then `azd deploy p05-github`. Get the pinned endpoint with `azd ai toolbox show p05-github`.
+The `p05-github-oauth` and `p05-github` services use the [documented managed GitHub OAuth connector and catalog metadata](https://learn.microsoft.com/azure/foundry/agents/how-to/tools/model-context-protocol#toolbox-mcp-authentication-and-configuration), not a PAT or custom GitHub app. `azd deploy` creates them with the rest of P05; nothing is authorized until a user consents. Get the pinned endpoint with `azd ai toolbox show p05-github`.
 
 Use two approved GitHub identities and an isolated private repository containing only a synthetic marker file. Give A read access and ensure B has none, including through inherited grants. Verify that only the allow-listed read tools (`get_me`, `get_file_contents`) are discoverable before handing the endpoint to a coding agent; stop if the restriction is not honored. Use `get_me` only to confirm the intended account; do not save its personal fields.
 
 ## Cleanup
 
-Revoke the test users' grants through approved Entra/GitHub controls, remove test repository access and delete the disposable GitHub repository. Delete the Pattern Toolboxes and the connections or tear down the dedicated Lab with `azd down` (verify the target environment before running). Remove tenant-level test app registrations, secrets and role assignments separately; they are not owned by the Lab deployment. Remove local secret values, client MCP entries, test profiles, and any unsanitized traces. Never use these cleanup steps against shared or production resources.
+Revoke the test users' grants through approved Entra/GitHub controls, remove test repository access and delete the disposable GitHub repository. Delete the P05 Toolboxes and connections with `azd ai toolbox delete` and `azd ai connection delete`, then delete the P05 Container App, Container Apps environment, registry and pull identity (all tagged `pattern: p05-delegation`) from the Lab resource group. Don't run `azd down` from this folder: it targets the shared Lab resource group. Remove the two app registrations (`app-p05-fixture-api-*`, `app-p05-toolbox-oauth-*`) in Entra; deleting Azure resources doesn't remove them. Remove local secret values, client MCP entries, test profiles, and any unsanitized traces. Never use these cleanup steps against shared or production resources.

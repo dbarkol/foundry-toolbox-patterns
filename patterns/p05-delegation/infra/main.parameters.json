@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "location": { "value": "${AZURE_LOCATION}" },
+    "hostLocation": { "value": "${P05_HOST_LOCATION=}" },
+    "principalId": { "value": "${AZURE_PRINCIPAL_ID}" },
+    "visitorPrincipalId": { "value": "${P05_VISITOR_PRINCIPAL_ID=}" },
+    "fixtureImage": { "value": "${SERVICE_P05_FIXTURE_IMAGE_NAME=}" },
+    "oauthRedirectUri": { "value": "${P05_OAUTH_REDIRECT_URI=}" }
+  }
+}

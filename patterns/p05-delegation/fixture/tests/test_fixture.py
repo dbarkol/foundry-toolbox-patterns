@@ -117,6 +117,21 @@ def test_reader_grant_does_not_leak_to_second_user(fixture_client):
     assert USER_A not in subjects and USER_B not in subjects
 
 
+def test_reader_is_denied_the_audit_report_without_auditor_role(fixture_client):
+    client, key = fixture_client
+    reader = token(key)
+    auditor = token(key, roles=["Fixture.Reader", "Fixture.Auditor"])
+    audit = {"name": "get_audit_report", "arguments": {}}
+
+    denied = mcp(client, reader, "tools/call", audit).json()["result"]
+    assert denied["isError"]
+    assert "Fixture.Auditor is required" in denied["content"][0]["text"]
+    assert "synthetic-audit-report" not in json.dumps(denied)
+
+    allowed = mcp(client, auditor, "tools/call", audit).json()["result"]
+    assert allowed["structuredContent"] == {"resource": "synthetic-audit-report"}
+
+
 @pytest.mark.parametrize(("claims", "status"), [
     ({"aud": str(CLIENT)}, 401),
     ({"iss": "https://issuer.example/v2.0"}, 401),

@@ -17,7 +17,11 @@ from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
 
 SCOPE = "Fixture.Access"
-READER = "Fixture.Reader"
+# Synthetic resources and the app role each one requires.
+RESOURCES = {
+    "get_protected_resource": ("Fixture.Reader", "synthetic-release-notes"),
+    "get_audit_report": ("Fixture.Auditor", "synthetic-audit-report"),
+}
 LOG = logging.getLogger("uvicorn.error")
 
 
@@ -65,7 +69,7 @@ class EntraVerifier(TokenVerifier):
             return None
 
         roles = claims.get("roles")
-        can_read = isinstance(roles, list) and READER in roles
+        roles = [role for role in roles if isinstance(role, str)] if isinstance(roles, list) else []
         subject = hashlib.sha256(f"{self.settings.tenant}:{oid}".encode()).hexdigest()[:24]
         return AccessToken(
             token=token,
@@ -73,7 +77,7 @@ class EntraVerifier(TokenVerifier):
             scopes=claims["scp"].split(),
             expires_at=claims["exp"],
             subject=subject,
-            claims={"can_read": can_read},
+            claims={"roles": roles},
         )
 
 
@@ -119,15 +123,24 @@ def create_app(settings: Settings, *, jwks_url: str | None = None) -> Starlette:
         LOG.info("tool=whoami subject=%s outcome=allowed", subject)
         return {"subject": subject, "scope": SCOPE}
 
+    def read(tool: str) -> dict[str, str]:
+        role, resource = RESOURCES[tool]
+        access, subject = caller()
+        if role not in (access.claims or {}).get("roles", []):
+            LOG.info("tool=%s subject=%s outcome=denied", tool, subject)
+            raise ToolError(f"Permission denied: {role} is required")
+        LOG.info("tool=%s subject=%s outcome=allowed", tool, subject)
+        return {"resource": resource}
+
     @mcp.tool()
     def get_protected_resource() -> dict[str, str]:
-        """Read synthetic release notes available only to assigned readers."""
-        access, subject = caller()
-        if not access.claims or not access.claims["can_read"]:
-            LOG.info("tool=get_protected_resource subject=%s outcome=denied", subject)
-            raise ToolError("Permission denied: Fixture.Reader is required")
-        LOG.info("tool=get_protected_resource subject=%s outcome=allowed", subject)
-        return {"resource": "synthetic-release-notes"}
+        """Read synthetic release notes available only to Fixture.Reader."""
+        return read("get_protected_resource")
+
+    @mcp.tool()
+    def get_audit_report() -> dict[str, str]:
+        """Read a synthetic audit report available only to Fixture.Auditor."""
+        return read("get_audit_report")
 
     return mcp.streamable_http_app()
 
