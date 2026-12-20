@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "p05-delegation": {
+      "type": "http",
+      "url": "${P05_MCP_ENDPOINT}"
+    }
+  }
+}

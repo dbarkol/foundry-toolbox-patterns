@@ -1,0 +1,15 @@
+{
+  "inputs": [
+    {
+      "id": "p05Endpoint",
+      "type": "promptString",
+      "description": "P05 Toolbox or APIM MCP endpoint"
+    }
+  ],
+  "servers": {
+    "p05-delegation": {
+      "type": "http",
+      "url": "${input:p05Endpoint}"
+    }
+  }
+}

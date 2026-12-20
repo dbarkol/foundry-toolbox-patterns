@@ -4,6 +4,8 @@ The whole Lab and every Pattern deploy from a single root `azure.yaml` with `azd
 
 **Amendment: Toolboxes in proj-b.** The `azure.ai.toolboxes` extension deploys every `azure.ai.toolbox` service into the default azd environment's `FOUNDRY_PROJECT_ENDPOINT` (proj-a). No azure.yaml field selects another project, and azd allows only one `azure.ai.project` service. Toolboxes that must live in proj-b are therefore YAML definition files under their Variant's `toolboxes/` folder. One project-level `predeploy` Python hook deploys them with the `azure-ai-projects` SDK (`create_version`, then set the default). The hook is safe to re-run and publishes `TOOLBOX_<NAME>_MCP_ENDPOINT` the same way azd does. Rejected: `azd ai toolbox create --project-endpoint` (it can't update an existing Toolbox's tools, so every deploy would recreate it and reset versions and auto-pins) and a second azd environment for proj-b (manual `azd env select` switching and tangled provisioning).
 
+**Amendment: operator-gated P05.** The root `azd up` workflow boots the Lab without credential-dependent P05 services. P05 Toolboxes and OAuth connections are still declared in the root `azure.yaml` and deployed individually with `azd deploy <service>`. The [Sample runbook](../../patterns/p05-delegation/README.md) stages its Bicep deployments around the image build and the generated OAuth redirect. This keeps tenant app registration and consent explicit without making those prerequisites mandatory for the shared Lab.
+
 ## Considered Options
 
 - **A Lab azd project plus one azd project per Pattern**: more modular, but two layers of azd environments to keep in sync for every reader.
